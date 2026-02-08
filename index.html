@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CUW Patrol App - Complete Campus</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #f0f2f5; }
+        
+        /* Map Container */
+        #map { flex-grow: 1; width: 100%; height: 100%; z-index: 1; }
+
+        /* Top Bar (Search & Filter) */
+        .top-bar {
+            position: absolute; top: 0; left: 0; right: 0;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 15px;
+            z-index: 1002;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            display: flex; flex-direction: column; gap: 10px;
+            backdrop-filter: blur(10px);
+        }
+
+        .search-container { position: relative; width: 100%; }
+        #search-input {
+            width: 100%; padding: 10px 15px 10px 40px;
+            border: 1px solid #ddd; border-radius: 20px;
+            font-size: 16px; background: #f8f9fa;
+            box-sizing: border-box; outline: none;
+        }
+        .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); opacity: 0.5; }
+
+        .filter-scroll {
+            display: flex; gap: 8px; overflow-x: auto; padding-bottom: 5px;
+            -webkit-overflow-scrolling: touch; scrollbar-width: none;
+        }
+        .filter-scroll::-webkit-scrollbar { display: none; }
+        
+        .filter-chip {
+            padding: 6px 12px; border-radius: 15px; font-size: 13px; font-weight: 600;
+            white-space: nowrap; border: 1px solid #eee; background: white; color: #555;
+            cursor: pointer; transition: all 0.2s;
+        }
+        .filter-chip.active { background: #003366; color: white; border-color: #003366; }
+        
+        /* Specific Filter Colors */
+        .filter-chip[data-filter="green"].active { background: #2e7d32; border-color: #2e7d32; }
+        .filter-chip[data-filter="black"].active { background: #212121; border-color: #212121; }
+        .filter-chip[data-filter="blue"].active { background: #1565c0; border-color: #1565c0; }
+        .filter-chip[data-filter="parking"].active { background: #f57f17; border-color: #f57f17; }
+        .filter-chip[data-filter="residence"].active { background: #7b1fa2; border-color: #7b1fa2; }
+
+        /* Bottom Sheet */
+        #info-panel {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            background: white; border-top-left-radius: 20px; border-top-right-radius: 20px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.15); z-index: 1003;
+            transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
+            max-height: 60vh; display: flex; flex-direction: column;
+        }
+        #info-panel.visible { transform: translateY(0); }
+        
+        .panel-handle { width: 40px; height: 5px; background: #e0e0e0; border-radius: 3px; margin: 12px auto; cursor: pointer; }
+        .panel-content { padding: 0 20px 30px; overflow-y: auto; }
+        
+        .panel-title { margin: 0 0 5px; font-size: 1.4rem; color: #003366; }
+        .panel-type { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: #666; font-weight: bold; }
+        .panel-rules { margin-top: 15px; padding: 15px; background: #f8f9fa; border-radius: 10px; border-left: 4px solid #003366; }
+        .panel-rules h4 { margin: 0 0 5px; color: #333; }
+        .panel-rules p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #555; }
+
+        /* Floating Action Buttons */
+        .fab-container { position: absolute; bottom: 30px; right: 20px; display: flex; flex-direction: column; gap: 12px; z-index: 1001; }
+        .fab {
+            width: 56px; height: 56px; border-radius: 50%;
+            background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px; border: none; cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .fab:active { transform: scale(0.92); }
+        .fab.active { background: #003366; color: white; }
+
+        /* Location counter */
+        .location-counter {
+            position: absolute; bottom: 100px; left: 20px;
+            background: rgba(255,255,255,0.95); padding: 8px 12px;
+            border-radius: 15px; font-size: 12px; font-weight: bold;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1); z-index: 1001;
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="top-bar">
+    <div class="search-container">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="search-input" placeholder="Search lots, buildings...">
+    </div>
+    <div class="filter-scroll">
+        <div class="filter-chip active" onclick="filterMap('all')">All</div>
+        <div class="filter-chip" data-filter="parking" onclick="filterMap('parking')">🅿️ Parking</div>
+        <div class="filter-chip" data-filter="green" onclick="filterMap('green')">Green (Commuter)</div>
+        <div class="filter-chip" data-filter="black" onclick="filterMap('black')">Black (Resident)</div>
+        <div class="filter-chip" data-filter="blue" onclick="filterMap('blue')">Blue (Staff)</div>
+        <div class="filter-chip" onclick="filterMap('overnight')">🌙 Overnight</div>
+        <div class="filter-chip" data-filter="residence" onclick="filterMap('residence')">🏠 Residence</div>
+        <div class="filter-chip" onclick="filterMap('academic')">📚 Academic</div>
+        <div class="filter-chip" onclick="filterMap('athletics')">⚽ Athletics</div>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<div class="location-counter" id="counter">
+    Loading...
+</div>
+
+<div class="fab-container">
+    <button class="fab" id="btn-locate" onclick="toggleGPS()" title="GPS Tracking">📍</button>
+</div>
+
+<div id="info-panel">
+    <div class="panel-handle" onclick="closePanel()"></div>
+    <div class="panel-content">
+        <div class="panel-type" id="p-type">PARKING LOT</div>
+        <h2 class="panel-title" id="p-name">Lot A</h2>
+        <div class="panel-rules" id="p-rules-box">
+            <h4>Patrol Rules</h4>
+            <p id="p-rules">General parking. Commuters and Employees allowed.</p>
+        </div>
+        <div style="margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <button onclick="logCheck()" style="padding: 12px; background: #003366; color: white; border: none; border-radius: 8px; font-weight: bold;">Log Check</button>
+            <button onclick="closePanel()" style="padding: 12px; background: #eee; color: #333; border: none; border-radius: 8px; font-weight: bold;">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- Complete Campus Data (50 locations) ---
+    const locations = [
+  {
+    "id": "KAPCO",
+    "name": "Kapco Park",
+    "type": "Athletics",
+    "lat": 43.2565,
+    "lng": -87.91376,
+    "category": ["bldg"],
+    "rules": "Baseball Field. Check perimeter fence and dugouts."
+  },
+  {
+    "id": "TOMAS",
+    "name": "Tomasini Stadium",
+    "type": "Athletics",
+    "lat": 43.25617,
+    "lng": -87.9173,
+    "category": ["bldg"],
+    "rules": "Football Stadium. Check gates, bleachers, and press box."
+  },
+  {
+    "id": "FITTING",
+    "name": "Fitting Field",
+    "type": "Athletics",
+    "lat": 43.25654,
+    "lng": -87.91529,
+    "category": ["bldg"],
+    "rules": "Practice Field. Open area patrol."
+  },
+  {
+    "id": "LOT-N",
+    "name": "Lot N",
+    "type": "Parking",
+    "lat": 43.25245,
+    "lng": -87.91693,
+    "category": ["black", "green", "blue"],
+    "rules": "BLACK (Res >90cr), GREEN, BLUE allowed 6am-11pm. NO Overnight."
+  },
+  {
+    "id": "LOT-C",
+    "name": "Lot C",
+    "type": "Parking",
+    "lat": 43.25394,
+    "lng": -87.91297,
+    "category": ["black", "overnight"],
+    "rules": "RESTRICTED. Overnight Parking ONLY. NO Commuter/Staff."
+  },
+  {
+    "id": "LOT-D",
+    "name": "Lot D",
+    "type": "Parking",
+    "lat": 43.25478,
+    "lng": -87.9125,
+    "category": ["black", "overnight"],
+    "rules": "RESTRICTED. Overnight Parking ONLY. NO Commuter/Staff."
+  },
+  {
+    "id": "LOT-E",
+    "name": "Lot E",
+    "type": "Parking",
+    "lat": 43.2553,
+    "lng": -87.91326,
+    "category": ["black", "overnight"],
+    "rules": "RESTRICTED. Overnight Parking ONLY. NO Commuter/Staff."
+  },
+  {
+    "id": "LOT-G",
+    "name": "Lot G",
+    "type": "Parking",
+    "lat": 43.25562,
+    "lng": -87.91449,
+    "category": ["black", "overnight"],
+    "rules": "RESTRICTED. Overnight Parking ONLY. NO Commuter/Staff."
+  },
+  {
+    "id": "LOT-A",
+    "name": "Lot A",
+    "type": "Parking",
+    "lat": 43.25255,
+    "lng": -87.91451,
+    "category": ["green", "blue", "black"],
+    "rules": "General Parking. GREEN & BLUE allowed."
+  },
+  {
+    "id": "COB-LOT",
+    "name": "Coburg Lot",
+    "type": "Parking",
+    "lat": 43.2555,
+    "lng": -87.9038,
+    "category": ["blue"],
+    "rules": "Faculty/Staff Priority. East side near bluff."
+  },
+  {
+    "id": "STRUCT",
+    "name": "Parking Structure",
+    "type": "Parking",
+    "lat": 43.25619,
+    "lng": -87.91817,
+    "category": ["permit"],
+    "rules": "PERMIT REQUIRED. NO open parking for commuters/staff."
+  },
+  {
+    "id": "LIB",
+    "name": "Rincker Library",
+    "type": "Academic",
+    "lat": 43.25342,
+    "lng": -87.91596,
+    "category": ["bldg"],
+    "rules": "2nd Floor Access. Study areas. Campus Core."
+  },
+  {
+    "id": "CHAPEL",
+    "name": "Chapel",
+    "type": "Religious",
+    "lat": 43.25456,
+    "lng": -87.91438,
+    "category": ["bldg"],
+    "rules": "Quiet Zone. Check courtyard entrances."
+  },
+  {
+    "id": "REGENTS",
+    "name": "Regents Hall",
+    "type": "Residence",
+    "lat": 43.25519,
+    "lng": -87.91448,
+    "category": ["bldg"],
+    "rules": "Student Housing. Monitor main lobby and side exits."
+  },
+  {
+    "id": "PHARM",
+    "name": "Pharmacy Bldg",
+    "type": "Academic",
+    "lat": 43.25239,
+    "lng": -87.91622,
+    "category": ["bldg"],
+    "rules": "High Security. Labs require badge access."
+  },
+  {
+    "id": "LUTHER",
+    "name": "Luther Hall",
+    "type": "Admin",
+    "lat": 43.25329,
+    "lng": -87.91495,
+    "category": ["bldg"],
+    "rules": "Administration. Executive offices."
+  },
+  {
+    "id": "ENTRANCE",
+    "name": "Highland Rd Entrance",
+    "type": "Access",
+    "lat": 43.25063,
+    "lng": -87.91551,
+    "category": ["bldg"],
+    "rules": "Main Campus Entry. Monitor traffic flow."
+  },
+  {
+    "id": "PATH",
+    "name": "Lakeshore Path",
+    "type": "Perimeter",
+    "lat": 43.25311,
+    "lng": -87.91258,
+    "category": ["green"],
+    "rules": "Bluff edge patrol. Safety hazard checks for erosion."
+  },
+  {
+    "id": "LOC-1770510132893",
+    "name": "Coburg Hall",
+    "type": "Residence",
+    "lat": 43.25425,
+    "lng": -87.91274,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510160533",
+    "name": "Catalyst Environmental Center",
+    "type": "Academic",
+    "lat": 43.25594,
+    "lng": -87.91253,
+    "category": ["bldg"],
+    "rules": "Environmental studies building."
+  },
+  {
+    "id": "LOC-1770510196013",
+    "name": "Catalyst Sports Center",
+    "type": "Athletics",
+    "lat": 43.25579,
+    "lng": -87.91514,
+    "category": ["bldg"],
+    "rules": "Sports complex. Check equipment areas."
+  },
+  {
+    "id": "LOC-1770510225227",
+    "name": "Lot H",
+    "type": "Parking",
+    "lat": 43.25518,
+    "lng": -87.91592,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510235251",
+    "name": "Lot I",
+    "type": "Parking",
+    "lat": 43.25523,
+    "lng": -87.9165,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510250380",
+    "name": "Lot J",
+    "type": "Parking",
+    "lat": 43.25402,
+    "lng": -87.91787,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510268169",
+    "name": "Lot L",
+    "type": "Parking",
+    "lat": 43.25287,
+    "lng": -87.91666,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510292379",
+    "name": "Robert W. Plaster Free Enterprise Center",
+    "type": "Academic",
+    "lat": 43.25245,
+    "lng": -87.91512,
+    "category": ["bldg"],
+    "rules": "Business school. Check classrooms and offices."
+  },
+  {
+    "id": "LOC-1770510327094",
+    "name": "Heidelberg Hall",
+    "type": "Residence",
+    "lat": 43.25302,
+    "lng": -87.91601,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510365373",
+    "name": "Barth (Todd Wehr Auditorium)",
+    "type": "Academic",
+    "lat": 43.25327,
+    "lng": -87.91662,
+    "category": ["bldg"],
+    "rules": "Auditorium. Check seating areas and stage access."
+  },
+  {
+    "id": "LOC-1770510381915",
+    "name": "Wittenberg Hall",
+    "type": "Residence",
+    "lat": 43.25305,
+    "lng": -87.91745,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510400194",
+    "name": "Lot M",
+    "type": "Parking",
+    "lat": 43.25244,
+    "lng": -87.91769,
+    "category": ["black", "overnight"],
+    "rules": "Overnight parking designated. Resident students only."
+  },
+  {
+    "id": "LOC-1770510413438",
+    "name": "Lot P",
+    "type": "Parking",
+    "lat": 43.25196,
+    "lng": -87.9164,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510429224",
+    "name": "Lot O",
+    "type": "Parking",
+    "lat": 43.25148,
+    "lng": -87.91698,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510454583",
+    "name": "Guest House",
+    "type": "Admin",
+    "lat": 43.25092,
+    "lng": -87.9167,
+    "category": ["bldg"],
+    "rules": "Guest accommodations. Check access."
+  },
+  {
+    "id": "LOC-1770510466137",
+    "name": "Lot Q",
+    "type": "Parking",
+    "lat": 43.25097,
+    "lng": -87.91636,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510484689",
+    "name": "Welcome Center",
+    "type": "Admin",
+    "lat": 43.25116,
+    "lng": -87.91548,
+    "category": ["bldg"],
+    "rules": "Visitor center. Main information desk."
+  },
+  {
+    "id": "LOC-1770510518910",
+    "name": "Health Services",
+    "type": "Academic",
+    "lat": 43.25293,
+    "lng": -87.91558,
+    "category": ["bldg"],
+    "rules": "Campus health center. Check access hours."
+  },
+  {
+    "id": "LOC-1770510535945",
+    "name": "Sports and Fitness Center",
+    "type": "Athletics",
+    "lat": 43.25471,
+    "lng": -87.9165,
+    "category": ["bldg"],
+    "rules": "Fitness facility. Check equipment areas and locker rooms."
+  },
+  {
+    "id": "LOC-1770510556754",
+    "name": "Field House",
+    "type": "Athletics",
+    "lat": 43.25431,
+    "lng": -87.9166,
+    "category": ["bldg"],
+    "rules": "Indoor athletics. Check courts and storage."
+  },
+  {
+    "id": "LOC-1770510574746",
+    "name": "Campus Safety",
+    "type": "Admin",
+    "lat": 43.25332,
+    "lng": -87.91625,
+    "category": ["bldg"],
+    "rules": "Security office. Base of operations."
+  },
+  {
+    "id": "LOC-1770510588418",
+    "name": "Lot B",
+    "type": "Parking",
+    "lat": 43.25238,
+    "lng": -87.91356,
+    "category": ["green", "blue"],
+    "rules": "General parking. Commuter and staff allowed."
+  },
+  {
+    "id": "LOC-1770510610872",
+    "name": "Augsburg Hall",
+    "type": "Residence",
+    "lat": 43.25484,
+    "lng": -87.91363,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510625592",
+    "name": "Chemnitz Hall",
+    "type": "Residence",
+    "lat": 43.25472,
+    "lng": -87.91318,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510644704",
+    "name": "Wartburg Hall",
+    "type": "Residence",
+    "lat": 43.2551,
+    "lng": -87.91551,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510661472",
+    "name": "Albrecht Hall",
+    "type": "Residence",
+    "lat": 43.25469,
+    "lng": -87.91549,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510684655",
+    "name": "Siebert Dining Hall",
+    "type": "Admin",
+    "lat": 43.25435,
+    "lng": -87.91536,
+    "category": ["bldg"],
+    "rules": "Main dining facility. Check during meal hours."
+  },
+  {
+    "id": "LOC-1770510703809",
+    "name": "Loeber Hall",
+    "type": "Academic",
+    "lat": 43.25383,
+    "lng": -87.91625,
+    "category": ["bldg"],
+    "rules": "Academic building. Check classrooms."
+  },
+  {
+    "id": "LOC-1770510722396",
+    "name": "Stuenkel Hall",
+    "type": "Academic",
+    "lat": 43.2541,
+    "lng": -87.91562,
+    "category": ["bldg"],
+    "rules": "Academic building. Check classrooms."
+  },
+  {
+    "id": "LOC-1770510746216",
+    "name": "Katherine Hall",
+    "type": "Residence",
+    "lat": 43.25393,
+    "lng": -87.91364,
+    "category": ["bldg"],
+    "rules": "Residence Hall. Monitor entrances."
+  },
+  {
+    "id": "LOC-1770510777290",
+    "name": "Main Entrance",
+    "type": "Access",
+    "lat": 43.25328,
+    "lng": -87.91451,
+    "category": ["bldg"],
+    "rules": "Primary campus entrance. Monitor traffic."
+  },
+  {
+    "id": "LOC-1770510800368",
+    "name": "West Gate",
+    "type": "Access",
+    "lat": 43.25353,
+    "lng": -87.91839,
+    "category": ["bldg"],
+    "rules": "Secondary entrance. Check access control."
+  }
+];
+
+    // --- Map Setup ---
+    const map = L.map('map', { zoomControl: false }).setView([43.2545, -87.9155], 16);
+
+    // Hybrid Satellite Layer
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri', maxZoom: 19
+    }).addTo(map);
+    
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19
+    }).addTo(map);
+
+    // --- Markers ---
+    const markers = [];
+    
+    function getMarkerColor(loc) {
+        if(loc.category.includes("overnight")) return "#d32f2f"; // Red
+        if(loc.type === "Parking") {
+            if(loc.category.includes("green")) return "#2e7d32"; // Green
+            if(loc.category.includes("blue")) return "#1565c0"; // Blue
+            if(loc.category.includes("black")) return "#212121"; // Black
+            return "#f57f17"; // Orange
+        }
+        if(loc.type === "Residence") return "#7b1fa2"; // Purple
+        if(loc.type === "Athletics") return "#00897b"; // Teal
+        if(loc.type === "Academic") return "#1565c0"; // Blue
+        return "#424242"; // Gray
+    }
+
+    function getMarkerLabel(loc) {
+        if(loc.type === "Parking") return "P";
+        if(loc.type === "Residence") return "R";
+        if(loc.type === "Athletics") return "A";
+        if(loc.type === "Academic") return "B";
+        return "•";
+    }
+
+    function renderMarkers(filter) {
+        // Clear existing
+        markers.forEach(m => map.removeLayer(m));
+        markers.length = 0;
+
+        let filteredLocs = locations;
+
+        // Apply filter
+        if (filter === 'parking') {
+            filteredLocs = locations.filter(l => l.type === 'Parking');
+        } else if (filter === 'residence') {
+            filteredLocs = locations.filter(l => l.type === 'Residence');
+        } else if (filter === 'academic') {
+            filteredLocs = locations.filter(l => l.type === 'Academic');
+        } else if (filter === 'athletics') {
+            filteredLocs = locations.filter(l => l.type === 'Athletics');
+        } else if (filter !== 'all') {
+            filteredLocs = locations.filter(l => l.category.includes(filter));
+        }
+
+        filteredLocs.forEach(loc => {
+            const color = getMarkerColor(loc);
+            const label = getMarkerLabel(loc);
+            
+            const iconHtml = `
+                <div style="position:relative; width:30px; height:30px;">
+                    <div style="
+                        width: 30px; height: 30px; border-radius: 50% 50% 50% 0;
+                        background: ${color}; position: absolute; transform: rotate(-45deg);
+                        box-shadow: 0 2px 5px rgba(0,0,0,0.3); border: 2px solid white;">
+                    </div>
+                    <div style="
+                        position: absolute; width: 30px; text-align: center; top: 4px;
+                        color: white; font-weight: bold; font-size: 14px; z-index: 2;">
+                        ${label}
+                    </div>
+                </div>
+            `;
+
+            const icon = L.divIcon({
+                className: 'custom-marker',
+                html: iconHtml,
+                iconSize: [30, 42],
+                iconAnchor: [15, 42]
+            });
+
+            const marker = L.marker([loc.lat, loc.lng], {icon: icon})
+                .addTo(map)
+                .on('click', () => openPanel(loc));
+            
+            markers.push(marker);
+        });
+
+        // Update counter
+        document.getElementById('counter').innerText = `${filteredLocs.length} of ${locations.length} locations`;
+    }
+
+    // --- Panel Logic ---
+    const panel = document.getElementById('info-panel');
+    
+    function openPanel(loc) {
+        document.getElementById('p-type').innerText = loc.type;
+        document.getElementById('p-name').innerText = loc.name;
+        document.getElementById('p-rules').innerText = loc.rules;
+        
+        // Color code the rules box
+        const box = document.getElementById('p-rules-box');
+        const color = getMarkerColor(loc);
+        box.style.borderLeftColor = color;
+
+        panel.classList.add('visible');
+    }
+
+    function closePanel() {
+        panel.classList.remove('visible');
+    }
+
+    function logCheck() {
+        const name = document.getElementById('p-name').innerText;
+        const time = new Date().toLocaleTimeString();
+        alert(`✓ Check logged for ${name} at ${time}`);
+        closePanel();
+    }
+
+    // --- Filter Logic ---
+    let currentFilter = 'all';
+    
+    function filterMap(type) {
+        currentFilter = type;
+        
+        // Update UI
+        document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+        if(type === 'all') {
+            document.querySelector('.filter-chip:first-child').classList.add('active');
+        } else {
+            const chip = document.querySelector(`.filter-chip[data-filter="${type}"]`) || 
+                        Array.from(document.querySelectorAll('.filter-chip')).find(c => c.textContent.toLowerCase().includes(type));
+            if(chip) chip.classList.add('active');
+        }
+
+        renderMarkers(type);
+    }
+
+    // --- Search Logic ---
+    document.getElementById('search-input').addEventListener('input', (e) => {
+        const term = e.target.value.toLowerCase();
+        if(term.length < 2) return;
+        
+        const found = locations.find(l => l.name.toLowerCase().includes(term));
+        if(found) {
+            map.flyTo([found.lat, found.lng], 18);
+            openPanel(found);
+        }
+    });
+
+    // --- GPS Logic ---
+    let watchId = null;
+    let userMarker = null;
+    const btnLocate = document.getElementById('btn-locate');
+
+    function toggleGPS() {
+        if (watchId) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+            btnLocate.classList.remove('active');
+            if(userMarker) map.removeLayer(userMarker);
+            userMarker = null;
+        } else {
+            btnLocate.classList.add('active');
+            watchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    const { latitude, longitude } = pos.coords;
+                    
+                    if (!userMarker) {
+                        userMarker = L.marker([latitude, longitude], {
+                            icon: L.divIcon({
+                                className: 'user-dot',
+                                html: '<div style="width:16px; height:16px; background:#2979ff; border:3px solid white; border-radius:50%; box-shadow:0 0 10px rgba(41,121,255,0.5);"></div>',
+                                iconSize: [22, 22]
+                            })
+                        }).addTo(map);
+                    } else {
+                        userMarker.setLatLng([latitude, longitude]);
+                    }
+                    
+                    map.setView([latitude, longitude], 18);
+                },
+                (err) => {
+                    alert("GPS Error: " + err.message);
+                    btnLocate.classList.remove('active');
+                },
+                { enableHighAccuracy: true, maximumAge: 1000 }
+            );
+        }
+    }
+
+    // Initial Render
+    renderMarkers('all');
+
+</script>
+</body>
+</html>
